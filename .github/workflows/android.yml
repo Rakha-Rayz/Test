@@ -1,49 +1,56 @@
-
-name: Android APK Build
+name: Android CI - Build EchoForge APK
 
 on:
   push:
-    branches: [ "main" ]
+    branches: [ "main", "master" ]
   pull_request:
-    branches: [ "main" ]
+    branches: [ "main", "master" ]
   workflow_dispatch:
-
-permissions:
-  contents: read
 
 jobs:
   build:
+    name: Test & Build Debug APK
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout Repository
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup JDK 17
+      - name: Set up JDK 21 (Temurin)
         uses: actions/setup-java@v4
         with:
-          distribution: temurin
-          java-version: 17
+          java-version: '21'
+          distribution: 'temurin'
 
-      - name: Verify Android SDK
+      - name: Prepare debug keystore for Firebase-signed APK
         run: |
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          sdkmanager --version
+          if [ ! -f debug.keystore ]; then
+            if [ -f debug.keystore.base64 ]; then
+              base64 -d debug.keystore.base64 > debug.keystore
+            else
+              keytool -genkeypair -v -keystore debug.keystore \
+                -storepass android -alias androiddebugkey -keypass android \
+                -keyalg RSA -keysize 2048 -validity 10000 \
+                -dname "CN=Android Debug,O=Android,C=US"
+            fi
+          fi
 
-      - name: Install Android SDK 37
-        run: sdkmanager --install "platforms;android-37"
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "9.3.1"
+
+      - name: Run unit tests
+        run: ./gradlew :app:testDebugUnitTest
 
       - name: Build Debug APK
-        run: gradle assembleDebug --stacktrace
+        run: ./gradlew :app:assembleDebug
 
-      - name: Upload APK
+      - name: Upload EchoForge APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Android-Debug-APK
-          path: app/build/outputs/apk/debug/*.apk
+          name: EchoForge-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+          retention-days: 30
