@@ -1,0 +1,6 @@
+{
+  "name": "EchoForge",
+  "description": "AI-powered multitrack mobile music production studio with virtual instruments, pro effects, and Gemini Music Producer.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

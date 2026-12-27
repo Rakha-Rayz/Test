@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <files-path name="studio_exports" path="echoforge_exports/" />
+    <files-path name="studio_audio" path="echoforge_audio/" />
+    <cache-path name="shared_audio" path="." />
+</paths>

@@ -1,0 +1,16 @@
+<resources>
+    <string name="app_name">EchoForge</string>
+    <string name="studio_tagline">AI-Powered Mobile Music Studio</string>
+    <string name="sign_in_google">Sign in with Google</string>
+    <string name="sign_out">Sign Out</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_studio">Studio</string>
+    <string name="nav_instruments">Instruments</string>
+    <string name="nav_samples">Samples</string>
+    <string name="nav_ai_producer">AI Producer</string>
+    <string name="nav_projects">Projects</string>
+    <string name="nav_settings">Settings</string>
+    <string name="gemini_producer_title">Gemini Music Producer</string>
+    <string name="mic_permission_rationale">Microphone access is required to record live audio takes and voice prompts.</string>
+    <string name="grant_mic_permission">Enable Microphone</string>
+</resources>

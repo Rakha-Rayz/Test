@@ -1,0 +1,87 @@
+{
+  "entities": {
+    "StudioProject": {
+      "title": "StudioProject",
+      "description": "Multitrack DAW project metadata, tracks, MIDI clips, effects, and master settings.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID" },
+        "title": { "type": "string", "description": "Project title (1-80 chars)" },
+        "bpm": { "type": "integer", "description": "Tempo in beats per minute (40-240)" },
+        "timeSignatureNum": { "type": "integer", "description": "Time signature numerator (2-12)" },
+        "timeSignatureDen": { "type": "integer", "description": "Time signature denominator (2, 4, or 8)" },
+        "musicalKey": { "type": "string", "description": "Musical key and scale" },
+        "loopEnabled": { "type": "boolean", "description": "Whether loop playback is enabled" },
+        "loopStartBeat": { "type": "number", "description": "Loop start position in beats" },
+        "loopEndBeat": { "type": "number", "description": "Loop end position in beats" },
+        "masterVolume": { "type": "number", "description": "Master output gain (0.0-1.5)" },
+        "masterEffects": { "type": "array", "description": "Ordered master chain insert effects" },
+        "tracks": { "type": "array", "description": "Ordered multitrack definitions and clips" },
+        "thumbnailPalette": { "type": "string", "description": "Visual card theme key" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update" }
+      },
+      "required": [
+        "userId",
+        "title",
+        "bpm",
+        "timeSignatureNum",
+        "timeSignatureDen",
+        "musicalKey",
+        "loopEnabled",
+        "loopStartBeat",
+        "loopEndBeat",
+        "masterVolume",
+        "masterEffects",
+        "tracks",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ProjectCheckpoint": {
+      "title": "ProjectCheckpoint",
+      "description": "Automatic or manual version snapshot for project rollback and AI edit history.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID" },
+        "projectId": { "type": "string", "description": "Parent project document ID" },
+        "label": { "type": "string", "description": "Human-readable checkpoint label" },
+        "source": { "type": "string", "enum": ["USER", "AI_PRODUCER", "AUTOSAVE"], "description": "Checkpoint origin" },
+        "bpm": { "type": "integer", "description": "Project BPM at checkpoint" },
+        "tracks": { "type": "array", "description": "Snapshot of tracks at checkpoint" },
+        "masterEffects": { "type": "array", "description": "Snapshot of master chain at checkpoint" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation" }
+      },
+      "required": ["userId", "projectId", "label", "source", "bpm", "tracks", "masterEffects", "createdAt"]
+    },
+    "EffectPreset": {
+      "title": "EffectPreset",
+      "description": "User-saved custom audio effect preset.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID" },
+        "name": { "type": "string", "description": "Preset name (1-60 chars)" },
+        "effectType": { "type": "string", "description": "Effect identifier" },
+        "wetDry": { "type": "number", "description": "Wet/Dry blend (0.0-1.0)" },
+        "params": { "type": "object", "description": "Effect parameter values map" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update" }
+      },
+      "required": ["userId", "name", "effectType", "wetDry", "params", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/StudioProject" },
+      "description": "User-owned DAW projects"
+    },
+    "/users/{userId}/projects/{projectId}/checkpoints/{checkpointId}": {
+      "schema": { "$ref": "#/entities/ProjectCheckpoint" },
+      "description": "Version history and pre-AI edit checkpoints for a project"
+    },
+    "/users/{userId}/presets/{presetId}": {
+      "schema": { "$ref": "#/entities/EffectPreset" },
+      "description": "User-owned custom audio effect presets"
+    }
+  }
+}

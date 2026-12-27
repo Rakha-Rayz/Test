@@ -1,0 +1,158 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: deny all unmatched paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidProject(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
+             data.bpm is int && data.bpm >= 40 && data.bpm <= 240 &&
+             data.timeSignatureNum is int && data.timeSignatureNum >= 2 && data.timeSignatureNum <= 12 &&
+             data.timeSignatureDen in [2, 4, 8] &&
+             data.musicalKey is string && data.musicalKey.size() >= 1 && data.musicalKey.size() <= 24 &&
+             data.loopEnabled is bool &&
+             data.loopStartBeat is number && data.loopStartBeat >= 0 && data.loopStartBeat <= 4096 &&
+             data.loopEndBeat is number && data.loopEndBeat >= 1 && data.loopEndBeat <= 4096 &&
+             data.loopEndBeat > data.loopStartBeat &&
+             data.masterVolume is number && data.masterVolume >= 0 && data.masterVolume <= 1.5 &&
+             data.masterEffects is list && data.masterEffects.size() <= 16 &&
+             (data.masterEffects.size() == 0 || data.masterEffects[0] is map) &&
+             data.tracks is list && data.tracks.size() <= 32 &&
+             (data.tracks.size() == 0 || data.tracks[0] is map) &&
+             (!('thumbnailPalette' in data) || (data.thumbnailPalette is string && data.thumbnailPalette.size() <= 40)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidCheckpoint(data, userId, projectId) {
+      return data.userId is string && data.userId == userId &&
+             data.projectId is string && data.projectId == projectId &&
+             data.label is string && data.label.size() >= 1 && data.label.size() <= 100 &&
+             data.source in ['USER', 'AI_PRODUCER', 'AUTOSAVE'] &&
+             data.bpm is int && data.bpm >= 40 && data.bpm <= 240 &&
+             data.tracks is list && data.tracks.size() <= 32 &&
+             (data.tracks.size() == 0 || data.tracks[0] is map) &&
+             data.masterEffects is list && data.masterEffects.size() <= 16 &&
+             (data.masterEffects.size() == 0 || data.masterEffects[0] is map) &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidPreset(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 60 &&
+             data.effectType is string && data.effectType.size() >= 1 && data.effectType.size() <= 40 &&
+             data.wetDry is number && data.wetDry >= 0 && data.wetDry <= 1 &&
+             data.params is map && data.params.size() <= 16 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /users/{userId}/projects/{projectId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(projectId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(projectId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'userId', 'title', 'bpm', 'timeSignatureNum', 'timeSignatureDen',
+                         'musicalKey', 'loopEnabled', 'loopStartBeat', 'loopEndBeat',
+                         'masterVolume', 'masterEffects', 'tracks', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'title', 'bpm', 'timeSignatureNum', 'timeSignatureDen',
+                         'musicalKey', 'loopEnabled', 'loopStartBeat', 'loopEndBeat',
+                         'masterVolume', 'masterEffects', 'tracks', 'thumbnailPalette',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidProject(incoming());
+
+      allow update: if isOwner(userId) &&
+                       isValidId(projectId) &&
+                       isValidProject(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'title', 'bpm', 'timeSignatureNum', 'timeSignatureDen',
+                         'musicalKey', 'loopEnabled', 'loopStartBeat', 'loopEndBeat',
+                         'masterVolume', 'masterEffects', 'tracks', 'thumbnailPalette',
+                         'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(projectId);
+
+      match /checkpoints/{checkpointId} {
+        allow list: if isOwner(userId) && isValidId(projectId);
+        allow get: if isOwner(userId) && isValidId(projectId) && isValidId(checkpointId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(projectId) &&
+                         isValidId(checkpointId) &&
+                         exists(/databases/$(database)/documents/users/$(userId)/projects/$(projectId)) &&
+                         incoming().keys().hasAll([
+                           'userId', 'projectId', 'label', 'source', 'bpm',
+                           'tracks', 'masterEffects', 'createdAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'projectId', 'label', 'source', 'bpm',
+                           'tracks', 'masterEffects', 'createdAt'
+                         ]) &&
+                         isValidCheckpoint(incoming(), userId, projectId);
+
+        // Checkpoints are immutable snapshots once created
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(projectId) && isValidId(checkpointId);
+      }
+    }
+
+    match /users/{userId}/presets/{presetId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(presetId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(presetId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'userId', 'name', 'effectType', 'wetDry', 'params', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'name', 'effectType', 'wetDry', 'params', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidPreset(incoming());
+
+      allow update: if isOwner(userId) &&
+                       isValidId(presetId) &&
+                       isValidPreset(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'name', 'effectType', 'wetDry', 'params', 'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(presetId);
+    }
+  }
+}
