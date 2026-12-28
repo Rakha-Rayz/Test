@@ -71,6 +71,7 @@ import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.WarningAmber
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.auth
 
 @Composable
@@ -278,11 +279,16 @@ fun ProjectsScreen(
 fun SettingsScreen(
     viewModel: StudioViewModel,
     studioState: StudioUiState,
+    onSignedOut: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val user = remember { Firebase.auth.currentUser }
+    val user = remember {
+        if (FirebaseApp.getApps(context).isNotEmpty()) {
+            runCatching { Firebase.auth.currentUser }.getOrNull()
+        } else null
+    }
     val settings = studioState.settings
 
     LazyColumn(
@@ -310,7 +316,7 @@ fun SettingsScreen(
                         Text(user?.email ?: "Signed in with Google", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
                     }
                     OutlinedButton(
-                        onClick = { signOutUser(context, scope) },
+                        onClick = { signOutUser(context, scope, onSignOutComplete = onSignedOut) },
                         shape = CircleShape,
                         modifier = Modifier.height(48.dp).testTag("sign_out_button"),
                     ) {

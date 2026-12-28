@@ -91,7 +91,10 @@ import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 
 @Composable
-fun EchoForgeApp(viewModel: StudioViewModel) {
+fun EchoForgeApp(
+    viewModel: StudioViewModel,
+    onSignedOut: () -> Unit = {},
+) {
     val studioState by viewModel.studioState.collectAsStateWithLifecycle()
     val projectsState by viewModel.projectsState.collectAsStateWithLifecycle()
     val aiState by viewModel.aiState.collectAsStateWithLifecycle()
@@ -286,6 +289,7 @@ fun EchoForgeApp(viewModel: StudioViewModel) {
                             StudioDestination.SETTINGS -> SettingsScreen(
                                 viewModel = viewModel,
                                 studioState = studioState,
+                                onSignedOut = onSignedOut,
                             )
                         }
 

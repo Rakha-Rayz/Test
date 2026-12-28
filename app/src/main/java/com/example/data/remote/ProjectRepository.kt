@@ -12,6 +12,7 @@ import com.example.model.StudioProject
 import com.example.model.TimelineClip
 import com.example.model.TrackType
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
@@ -22,24 +23,37 @@ import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.tasks.await
 
 class ProjectRepository(
-    private val db: FirebaseFirestore,
-    private val auth: FirebaseAuth = Firebase.auth,
+    private val db: FirebaseFirestore?,
+    private val auth: FirebaseAuth? = null,
 ) {
+    private val localProjects = MutableStateFlow<List<StudioProject>>(emptyList())
+    private val localCheckpoints = MutableStateFlow<Map<String, List<ProjectCheckpoint>>>(emptyMap())
+    private val localPresets = MutableStateFlow<List<CustomEffectPreset>>(emptyList())
+
     constructor(context: Context) : this(
-        FirebaseFirestore.getInstance(
-            context.applicationContext.getString(R.string.firestore_database_id),
-        ),
+        db = runCatching {
+            val appCtx = context.applicationContext
+            if (FirebaseApp.getApps(appCtx).isNotEmpty()) {
+                FirebaseFirestore.getInstance(appCtx.getString(R.string.firestore_database_id))
+            } else null
+        }.getOrNull(),
+        auth = runCatching {
+            val appCtx = context.applicationContext
+            if (FirebaseApp.getApps(appCtx).isNotEmpty()) Firebase.auth else null
+        }.getOrNull(),
     )
 
     private fun requireUserId(): String {
-        return auth.currentUser?.uid
+        return auth?.currentUser?.uid
             ?: throw IllegalStateException("User must be signed in with Google before accessing Firestore.")
     }
 
@@ -48,9 +62,13 @@ class ProjectRepository(
             emit(emptyList())
             return@flow
         }
+        val firestore = db ?: run {
+            emitAll(localProjects)
+            return@flow
+        }
         val path = "users/$userId/projects"
         emitAll(
-            db.collection("users").document(userId).collection("projects")
+            firestore.collection("users").document(userId).collection("projects")
                 .snapshots()
                 .map { snapshot ->
                     snapshot.documents.mapNotNull { doc -> parseProject(doc) }
@@ -62,7 +80,7 @@ class ProjectRepository(
                         .firstOrNull()
                     if (firestoreError == null && error is CancellationException) throw error
                     val exceptionToLog = firestoreError ?: (error as? Exception)
-                    if (exceptionToLog != null && auth.currentUser?.uid == userId) {
+                    if (exceptionToLog != null && auth?.currentUser?.uid == userId) {
                         handleFirestoreError(exceptionToLog, OperationType.LIST, path)
                     }
                     throw error
@@ -75,9 +93,14 @@ class ProjectRepository(
             emit(emptyList())
             return@flow
         }
+        val firestore = db
+        if (firestore == null) {
+            emitAll(localCheckpoints.map { it[projectId].orEmpty() })
+            return@flow
+        }
         val path = "users/$userId/projects/$projectId/checkpoints"
         emitAll(
-            db.collection("users").document(userId)
+            firestore.collection("users").document(userId)
                 .collection("projects").document(projectId)
                 .collection("checkpoints")
                 .snapshots()
@@ -91,7 +114,7 @@ class ProjectRepository(
                         .firstOrNull()
                     if (firestoreError == null && error is CancellationException) throw error
                     val exceptionToLog = firestoreError ?: (error as? Exception)
-                    if (exceptionToLog != null && auth.currentUser?.uid == userId) {
+                    if (exceptionToLog != null && auth?.currentUser?.uid == userId) {
                         handleFirestoreError(exceptionToLog, OperationType.LIST, path)
                     }
                     throw error
@@ -104,9 +127,14 @@ class ProjectRepository(
             emit(emptyList())
             return@flow
         }
+        val firestore = db
+        if (firestore == null) {
+            emitAll(localPresets)
+            return@flow
+        }
         val path = "users/$userId/presets"
         emitAll(
-            db.collection("users").document(userId).collection("presets")
+            firestore.collection("users").document(userId).collection("presets")
                 .snapshots()
                 .map { snapshot ->
                     snapshot.documents.mapNotNull { doc -> parsePreset(doc) }
@@ -118,7 +146,7 @@ class ProjectRepository(
                         .firstOrNull()
                     if (firestoreError == null && error is CancellationException) throw error
                     val exceptionToLog = firestoreError ?: (error as? Exception)
-                    if (exceptionToLog != null && auth.currentUser?.uid == userId) {
+                    if (exceptionToLog != null && auth?.currentUser?.uid == userId) {
                         handleFirestoreError(exceptionToLog, OperationType.LIST, path)
                     }
                     throw error
@@ -127,8 +155,15 @@ class ProjectRepository(
     }
 
     suspend fun createProject(project: StudioProject): Result<StudioProject> {
+        val firestore = db
+        if (firestore == null || auth == null) {
+            val id = "loc_${System.currentTimeMillis()}"
+            val created = project.copy(id = id, userId = "local_offline_studio")
+            localProjects.update { listOf(created) + it }
+            return Result.success(created)
+        }
         val uid = auth.currentUser?.uid ?: "unauthenticated"
-        val docRef = db.collection("users").document(uid).collection("projects").document()
+        val docRef = firestore.collection("users").document(uid).collection("projects").document()
         return try {
             val verifiedUid = requireUserId()
             check(verifiedUid == uid)
@@ -144,11 +179,16 @@ class ProjectRepository(
     }
 
     suspend fun updateProject(project: StudioProject): Result<Unit> {
+        val firestore = db
+        if (firestore == null || auth == null) {
+            localProjects.update { list -> list.map { if (it.id == project.id) project else it } }
+            return Result.success(Unit)
+        }
         var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/projects/${project.id}"
         return try {
             val uid = requireUserId()
             require(project.id.isNotBlank()) { "Project ID cannot be blank on update" }
-            val docRef = db.collection("users").document(uid).collection("projects").document(project.id)
+            val docRef = firestore.collection("users").document(uid).collection("projects").document(project.id)
             docPath = docRef.path
             val payload = project.toFirestoreMap(uid, includeCreatedAt = false)
             // Remove userId from update payload to align strictly with affectedKeys().hasOnly(...)
@@ -164,11 +204,16 @@ class ProjectRepository(
     }
 
     suspend fun deleteProject(projectId: String): Result<Unit> {
+        val firestore = db
+        if (firestore == null || auth == null) {
+            localProjects.update { list -> list.filterNot { it.id == projectId } }
+            return Result.success(Unit)
+        }
         var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/projects/$projectId"
         return try {
             val uid = requireUserId()
             require(projectId.isNotBlank())
-            val docRef = db.collection("users").document(uid).collection("projects").document(projectId)
+            val docRef = firestore.collection("users").document(uid).collection("projects").document(projectId)
             docPath = docRef.path
             docRef.delete().await()
             Result.success(Unit)
@@ -185,11 +230,30 @@ class ProjectRepository(
         label: String,
         source: String,
     ): Result<String> {
+        val firestore = db
+        if (firestore == null || auth == null) {
+            val cpId = "cp_${System.currentTimeMillis()}"
+            val cp = ProjectCheckpoint(
+                id = cpId,
+                userId = "local_offline_studio",
+                projectId = project.id,
+                label = label,
+                source = source,
+                bpm = project.bpm,
+                tracks = project.tracks,
+                masterEffects = project.masterEffects,
+            )
+            localCheckpoints.update { map ->
+                val cur = map[project.id].orEmpty()
+                map + (project.id to (listOf(cp) + cur))
+            }
+            return Result.success(cpId)
+        }
         var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/projects/${project.id}/checkpoints"
         return try {
             val uid = requireUserId()
             require(project.id.isNotBlank()) { "Parent project ID is required for checkpoints" }
-            val cpRef = db.collection("users").document(uid)
+            val cpRef = firestore.collection("users").document(uid)
                 .collection("projects").document(project.id)
                 .collection("checkpoints").document()
             docPath = cpRef.path
@@ -218,10 +282,23 @@ class ProjectRepository(
         name: String,
         effect: EffectInstance,
     ): Result<Unit> {
+        val firestore = db
+        if (firestore == null || auth == null) {
+            val preset = CustomEffectPreset(
+                id = "pre_${System.currentTimeMillis()}",
+                userId = "local_offline_studio",
+                name = name.trim().ifBlank { "${effect.type.displayName} Custom" }.take(60),
+                effectType = effect.type,
+                wetDry = effect.wetDry.coerceIn(0f, 1f),
+                params = effect.params,
+            )
+            localPresets.update { listOf(preset) + it }
+            return Result.success(Unit)
+        }
         var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/presets"
         return try {
             val uid = requireUserId()
-            val presetRef = db.collection("users").document(uid).collection("presets").document()
+            val presetRef = firestore.collection("users").document(uid).collection("presets").document()
             docPath = presetRef.path
             val payload = mapOf(
                 "userId" to uid,
